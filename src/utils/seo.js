@@ -304,16 +304,26 @@ const addSlugAliasesForChangedSlugs = (document, nextTranslations = {}) => {
 };
 
 const DEFAULT_WEBSITE_ORIGIN = "https://kapomatic.com";
-const getRequestOrigin = (req) => `${req.protocol}://${req.get("host")}`;
 const normalizePublicOrigin = (value, fallback) => {
   const origin = String(value || fallback).replace(/\/+$/, "");
   if (/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin)) return fallback;
   return origin;
 };
 const getWebsiteOrigin = () => normalizePublicOrigin(process.env.WEBSITE_ORIGIN, DEFAULT_WEBSITE_ORIGIN);
-const getPublicApiOrigin = (req) =>
-  normalizePublicOrigin(process.env.PUBLIC_API_ORIGIN || getRequestOrigin(req), getWebsiteOrigin());
+const getPublicApiOrigin = () => {
+  // Public assets must not inherit a storefront or internal SSR request host.
+  const fallback = "https://api.kapomatic.com";
+  try {
+    const url = new URL(process.env.PUBLIC_API_ORIGIN || fallback);
+    if (["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)) return fallback;
+    return ["http:", "https:"].includes(url.protocol) ? url.origin : fallback;
+  } catch (_error) {
+    return fallback;
+  }
+};
 const absoluteApiUrl = (req, path) => `${getPublicApiOrigin(req)}${path}`;
+const getWebsiteImageAssetUrl = (req, id) =>
+  absoluteApiUrl(req, `/api/website-images/${id}/image`);
 const getEntityImageAssetUrl = (req, entityType, id) => {
   const imageCollection = entityType === "category" ? "categories" : "products";
   return absoluteApiUrl(req, `/api/public/images/${imageCollection}/${id}`);
@@ -376,6 +386,7 @@ module.exports = {
   escapeRegex,
   getWebsiteOrigin,
   getPublicApiOrigin,
+  getWebsiteImageAssetUrl,
   absoluteApiUrl,
   getEntityImageAssetUrl,
   getEntityImageUrl,

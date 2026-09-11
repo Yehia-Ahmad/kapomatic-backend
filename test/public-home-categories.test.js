@@ -367,7 +367,7 @@ test("maps base64 and absolute images without exposing invalid paths", () => {
 
   assert.equal(
     base64Image.image.url,
-    `https://api.example.test/api/public/images/categories/${CATEGORY_ID}`
+    `https://api.kapomatic.com/api/public/images/categories/${CATEGORY_ID}`
   );
   assert.equal(base64Image.image.alt, "Transmission parts image");
   assert.equal(absoluteImage.image.url, "https://cdn.example.test/category.webp");

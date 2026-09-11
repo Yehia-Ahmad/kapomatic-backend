@@ -4,6 +4,7 @@ const Product = require("../models/product.model");
 const WebsiteImage = require("../models/websiteImage.model");
 const asyncHandler = require("../utils/asyncHandler");
 const isBase64Image = require("../utils/isBase64Image");
+const { decodeImage } = require("../utils/decodeImage");
 const { createPublicPerformance } = require("../utils/publicPerformance");
 const { withProductPriceAfterDiscount } = require("../utils/productPricing");
 const {
@@ -12,6 +13,7 @@ const {
   clearPublicSeoCache,
   getEntityImageAssetUrl,
   getPublicApiOrigin,
+  getWebsiteImageAssetUrl,
 } = require("../utils/seo");
 
 const TARGET_TYPES = new Set(["category", "product", "both", "price", "specification"]);
@@ -492,7 +494,7 @@ const getWebsiteImageSpecifications = asyncHandler(async (req, res) => {
   );
 });
 
-const toWebsiteImageWithAssetUrl = (websiteImage, resolvedProducts) => {
+const toWebsiteImageWithAssetUrl = (req, websiteImage, resolvedProducts) => {
   const { imageBase64: _imageBase64, ...imageWithoutEmbeddedAsset } = websiteImage;
 
   return {
@@ -500,7 +502,7 @@ const toWebsiteImageWithAssetUrl = (websiteImage, resolvedProducts) => {
     productIds: (imageWithoutEmbeddedAsset.productIds || []).map(
       withProductPriceAfterDiscount
     ),
-    imageUrl: `/api/website-images/${websiteImage._id}/image`,
+    imageUrl: getWebsiteImageAssetUrl(req, websiteImage._id),
     resolvedProducts,
   };
 };
@@ -650,6 +652,7 @@ const loadActiveWebsiteImagesWithProducts = async (req, database) => {
     const categoryIdsForImage = [...new Set(getReferenceIds(websiteImage.categoryIds))];
     const productIdsForImage = [...new Set(getReferenceIds(websiteImage.productIds))];
     return toWebsiteImageWithAssetUrl(
+      req,
       {
         ...websiteImage,
         categoryIds: categoryIdsForImage.flatMap((id) => {
@@ -749,23 +752,21 @@ const getActiveWebsiteImagesWithProducts = asyncHandler(async (req, res) => {
 
 const getWebsiteImageAsset = asyncHandler(async (req, res) => {
   const id = ensureObjectId(req.params.id, "معرّف صورة الموقع", res);
-  const websiteImage = await WebsiteImage.findById(id).select("imageBase64").lean();
+  const websiteImage = await WebsiteImage.findOne({ _id: id, isActive: true })
+    .select("imageBase64")
+    .lean();
 
-  if (!websiteImage) {
+  if (!websiteImage || !websiteImage.imageBase64) {
     res.status(404);
     throw new Error("صورة الموقع غير موجودة");
   }
 
-  const dataUriMatch = websiteImage.imageBase64.match(
-    /^data:(image\/[a-zA-Z0-9.+-]+);base64,([\s\S]+)$/
-  );
-  const contentType = dataUriMatch?.[1] || "image/png";
-  const base64Data = dataUriMatch?.[2] || websiteImage.imageBase64;
-  const imageBuffer = Buffer.from(base64Data.replace(/\s+/g, ""), "base64");
+  const { contentType, buffer } = decodeImage(websiteImage.imageBase64);
 
   res.set("Content-Type", contentType);
   res.set("Cache-Control", "public, max-age=3600");
-  res.send(imageBuffer);
+  res.set("Content-Length", String(buffer.length));
+  return res.send(buffer);
 });
 
 const getWebsiteImageById = asyncHandler(async (req, res) => {

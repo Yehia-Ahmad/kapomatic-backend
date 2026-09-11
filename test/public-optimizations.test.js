@@ -270,7 +270,7 @@ test("active promotions batches and deduplicates Product resolution, preserves t
     assert.equal(Array.isArray(first.body), true);
     assert.equal(first.body[0].resolvedProducts.length, 1);
     assert.equal(first.body[0].productIds.length, 1);
-    assert.equal(first.body[0].imageUrl, `/api/website-images/${PROMOTION_ID}/image`);
+    assert.equal(first.body[0].imageUrl, `https://api.kapomatic.com/api/website-images/${PROMOTION_ID}/image`);
     assert.deepEqual(productMatch.$or[0]._id.$in, [PRODUCT_ID]);
     assert.equal(productQueries, 1);
     assert.equal(websiteQueries, 1);

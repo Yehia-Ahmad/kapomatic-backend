@@ -17,6 +17,7 @@ const {
   cacheGet,
   cacheSet,
   getPublicApiOrigin,
+  getWebsiteImageAssetUrl,
   sendBase64Image,
 } = require("../utils/seo");
 
@@ -66,10 +67,7 @@ const loadPromotionSlides = async (req, database) => {
   );
 
   return promotions.map((promotion) => {
-    const imageUrl = absoluteApiUrl(
-      req,
-      `/api/website-images/${promotion._id}/image`
-    );
+    const imageUrl = getWebsiteImageAssetUrl(req, promotion._id);
     return {
       id: String(promotion._id),
       desktopImage: imageUrl,
