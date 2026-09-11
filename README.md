@@ -197,6 +197,20 @@ Database/server failures use HTTP `500` with a generic message and are not conve
 }
 ```
 
+### Optimized Public Home and Header
+
+- `GET /api/public/home-page?device=desktop&locale=ar`
+- `GET /api/public/home-page?device=mobile&locale=en`
+- `GET /api/header?locale=ar`
+- `GET /api/header?locale=en`
+- `GET /api/header/logo`
+
+Home requires `locale=ar|en` and `device=desktop|mobile`. Its response uses the dynamic storefront envelope `{ "success": true, "data": { "sections": [] } }`. Section content is stored under `settings.categories`, `settings.products`, or `settings.slides`. Product selections retain their configured order and are sliced in MongoDB before Product lookup: 10 per Category on desktop and 6 on mobile. Category and Product cards contain localized storefront fields and public image URLs, never embedded Base64 values.
+
+Header locale is optional for compatibility and defaults to `DEFAULT_LOCALE` when that environment value is `ar` or `en`, otherwise Arabic. Navigation contains active e-commerce Categories in setting order. A stored Base64 logo is exposed through `/api/header/logo`.
+
+Successful public responses use a 60-second shared cache policy, Express ETags, and locale/device-specific application cache keys. Mutations to Categories, Products, e-commerce settings, general settings, or website promotions invalidate the established public cache.
+
 ### Categories
 - `GET /api/categories`
 - `GET /api/categories/export`
@@ -304,6 +318,8 @@ If `dateFrom` and `dateTo` are omitted, all invoices for that product are update
 - `PUT /api/ecommerce-settings/shipping/governments`
 - `PUT /api/ecommerce-settings/shipping/free-minimum`
 
+The existing `GET /api/ecommerce-settings/categories/active` array contract remains available. For a bounded URL-only storefront projection use `GET /api/ecommerce-settings/categories/active?projection=storefront&productLimit=10&locale=ar`; `productLimit` accepts `1` through `50`. The bounded response preserves the same Category/Product/setting row shape but does not calculate filters or return admin-only Product fields.
+
 Set or update the website currency using its three-letter ISO 4217 code:
 
 ```json
@@ -325,7 +341,7 @@ Set the ordered categories displayed on the website home page:
 }
 ```
 
-The response contains both `categoryIds` and populated `categories`. Send an empty array to clear the home page selection.
+The response contains both `categoryIds` and populated `categories`. Populated category images are public URLs rather than embedded Base64. Send an empty array to clear the home page selection.
 
 ```json
 {
@@ -509,7 +525,7 @@ Targeting rules:
 - `both` requires at least one category and one product.
 - `price` requires `maxPrice` and resolves products using `retailPrice`. Optional `categoryIds` restrict the price query to those categories.
 - Duplicate IDs are removed, and every referenced category and product must exist.
-- `active-with-products` returns `imageUrl` instead of repeating the large `imageBase64` value. Use that URL directly as the image source.
+- `active-with-products` returns `imageUrl` instead of repeating the large `imageBase64` value. Product targets are resolved in one deduplicated projected query, and the public result is cached until a related model mutation invalidates it. Use the returned image URL directly as the image source.
 
 ### Credit Sales
 - `GET /api/credit-sales`

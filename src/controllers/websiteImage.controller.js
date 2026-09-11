@@ -4,7 +4,15 @@ const Product = require("../models/product.model");
 const WebsiteImage = require("../models/websiteImage.model");
 const asyncHandler = require("../utils/asyncHandler");
 const isBase64Image = require("../utils/isBase64Image");
+const { createPublicPerformance } = require("../utils/publicPerformance");
 const { withProductPriceAfterDiscount } = require("../utils/productPricing");
+const {
+  cacheGet,
+  cacheSet,
+  clearPublicSeoCache,
+  getEntityImageAssetUrl,
+  getPublicApiOrigin,
+} = require("../utils/seo");
 
 const TARGET_TYPES = new Set(["category", "product", "both", "price", "specification"]);
 
@@ -15,13 +23,6 @@ const populateWebsiteImages = (query) =>
       "productIds",
       "name code image category retailPrice wholesalePrice purchasePrice discountPercentage inventoryCount specifications"
     );
-
-// The combined storefront response already includes full resolved products.
-// Keep target references compact to avoid returning the same base64 images twice.
-const populateCompactWebsiteImageTargets = (query) =>
-  query
-    .populate("categoryIds", "name")
-    .populate("productIds", "name code category retailPrice discountPercentage");
 
 const withPricingForWebsiteImage = (websiteImage) => {
   const imageObject =
@@ -504,6 +505,172 @@ const toWebsiteImageWithAssetUrl = (websiteImage, resolvedProducts) => {
   };
 };
 
+const buildActivePromotionProductQuery = (websiteImages) => {
+  const clauses = [];
+  const directIds = [
+    ...new Set(
+      websiteImages
+        .filter((image) => image.targetType === "product" || image.targetType === "both")
+        .flatMap((image) => getReferenceIds(image.productIds))
+    ),
+  ];
+  if (directIds.length > 0) {
+    clauses.push({
+      _id: { $in: directIds.map((id) => new mongoose.Types.ObjectId(id)) },
+    });
+  }
+
+  websiteImages.forEach((image) => {
+    const categoryIds = getReferenceIds(image.categoryIds);
+    if (image.targetType === "price") {
+      const query = { retailPrice: { $lte: image.maxPrice } };
+      if (categoryIds.length > 0) {
+        query.category = {
+          $in: categoryIds.map((id) => new mongoose.Types.ObjectId(id)),
+        };
+      }
+      clauses.push(query);
+    }
+    if (image.targetType === "specification" && categoryIds.length > 0) {
+      clauses.push({
+        category: {
+          $in: categoryIds.map((id) => new mongoose.Types.ObjectId(id)),
+        },
+      });
+    }
+  });
+
+  return clauses.length > 0 ? { $or: clauses } : null;
+};
+
+const promotionProductProjection = {
+  _id: 1,
+  name: 1,
+  code: 1,
+  category: 1,
+  retailPrice: 1,
+  discountPercentage: 1,
+  inventoryCount: 1,
+  specifications: 1,
+  translations: 1,
+  slugAliases: 1,
+  createdAt: 1,
+  hasImage: { $ne: [{ $ifNull: ["$image", ""] }, ""] },
+};
+
+const productMatchesPromotion = (product, websiteImage) => {
+  if (websiteImage.viewOnly) return false;
+  const categoryIds = new Set(getReferenceIds(websiteImage.categoryIds));
+  if (websiteImage.targetType === "product" || websiteImage.targetType === "both") {
+    return new Set(getReferenceIds(websiteImage.productIds)).has(String(product._id));
+  }
+  if (websiteImage.targetType === "price") {
+    return (
+      Number(product.retailPrice) <= Number(websiteImage.maxPrice) &&
+      (categoryIds.size === 0 || categoryIds.has(String(product.category)))
+    );
+  }
+  if (websiteImage.targetType === "specification") {
+    return (
+      categoryIds.has(String(product.category)) &&
+      productMatchesSpecificationFilters(product, websiteImage.specificationFilters || [])
+    );
+  }
+  return false;
+};
+
+const loadActiveWebsiteImagesWithProducts = async (req, database) => {
+  const websiteImages = await database(() =>
+    WebsiteImage.find({ isActive: true })
+      .select("-imageBase64")
+      .sort({ createdAt: -1, _id: -1 })
+      .lean()
+  );
+  if (websiteImages.length === 0) return [];
+
+  const productQuery = buildActivePromotionProductQuery(websiteImages);
+  const products = productQuery
+    ? await database(() =>
+        Product.aggregate([
+          { $match: productQuery },
+          { $project: promotionProductProjection },
+          { $sort: { createdAt: -1, _id: -1 } },
+        ])
+      )
+    : [];
+  const categoryIds = [
+    ...new Set([
+      ...websiteImages.flatMap((image) => getReferenceIds(image.categoryIds)),
+      ...products.map((product) => String(product.category)),
+    ]),
+  ];
+  const categories =
+    categoryIds.length > 0
+      ? await database(() =>
+          Category.aggregate([
+            { $match: { _id: { $in: categoryIds.map((id) => new mongoose.Types.ObjectId(id)) } } },
+            {
+              $project: {
+                _id: 1,
+                name: 1,
+                hasImage: { $ne: [{ $ifNull: ["$image", ""] }, ""] },
+              },
+            },
+          ])
+        )
+      : [];
+  const categoriesById = new Map(
+    categories.map((category) => {
+      const imageUrl = category.hasImage
+        ? getEntityImageAssetUrl(req, "category", category._id)
+        : null;
+      return [
+        String(category._id),
+        { _id: category._id, name: category.name, image: imageUrl, imageUrl },
+      ];
+    })
+  );
+  const hydratedProducts = products.map((product) => {
+    const imageUrl = product.hasImage
+      ? getEntityImageAssetUrl(req, "product", product._id)
+      : null;
+    const { hasImage: _hasImage, ...safeProduct } = product;
+    return withProductPriceAfterDiscount({
+      ...safeProduct,
+      image: imageUrl,
+      imageUrl,
+      category: categoriesById.get(String(product.category)) || product.category,
+    });
+  });
+  const productsById = new Map(
+    hydratedProducts.map((product) => [String(product._id), product])
+  );
+
+  return websiteImages.map((websiteImage) => {
+    const categoryIdsForImage = [...new Set(getReferenceIds(websiteImage.categoryIds))];
+    const productIdsForImage = [...new Set(getReferenceIds(websiteImage.productIds))];
+    return toWebsiteImageWithAssetUrl(
+      {
+        ...websiteImage,
+        categoryIds: categoryIdsForImage.flatMap((id) => {
+          const category = categoriesById.get(id);
+          return category ? [category] : [];
+        }),
+        productIds: productIdsForImage.flatMap((id) => {
+          const product = productsById.get(id);
+          return product ? [product] : [];
+        }),
+      },
+      hydratedProducts.filter((product) =>
+        productMatchesPromotion(
+          { ...product, category: product.category?._id || product.category },
+          websiteImage
+        )
+      )
+    );
+  });
+};
+
 const createWebsiteImage = asyncHandler(async (req, res) => {
   const input = buildWebsiteImageInput(req.body, res);
   await validateReferencesExist(input, res);
@@ -515,6 +682,7 @@ const createWebsiteImage = asyncHandler(async (req, res) => {
     "name code image category retailPrice wholesalePrice purchasePrice discountPercentage inventoryCount specifications"
   );
 
+  clearPublicSeoCache();
   res.status(201).json(withPricingForWebsiteImage(websiteImage));
 });
 
@@ -533,23 +701,49 @@ const getActiveWebsiteImages = asyncHandler(async (req, res) => {
 });
 
 const getActiveWebsiteImagesWithProducts = asyncHandler(async (req, res) => {
-  const websiteImages = await populateCompactWebsiteImageTargets(
-    WebsiteImage.find({ isActive: true }).sort({ createdAt: -1 })
-  ).lean();
-
-  res.set("Cache-Control", "no-store");
-  if (websiteImages.length === 0) {
-    return res.json([]);
-  }
-
-  const resolvedProducts = await Promise.all(
-    websiteImages.map((websiteImage) => resolveWebsiteImageProducts(websiteImage))
+  const performance = createPublicPerformance(
+    "GET /api/website-images/active-with-products"
   );
-
-  res.json(
-    websiteImages.map((websiteImage, index) =>
-      toWebsiteImageWithAssetUrl(websiteImage, resolvedProducts[index])
-    )
+  const cacheKey = `active-promotions:${getPublicApiOrigin(req)}`;
+  const cached = cacheGet(cacheKey);
+  res.set("Cache-Control", "public, max-age=60, stale-while-revalidate=300");
+  if (cached) {
+    return res.json(
+      performance.finish(
+        res,
+        cached,
+        {
+          categoryCount: new Set(
+            cached.flatMap((image) =>
+              (image.categoryIds || []).map((category) => String(category._id || category))
+            )
+          ).size,
+          productCount: cached.reduce(
+            (count, image) => count + image.resolvedProducts.length,
+            0
+          ),
+        },
+        true
+      )
+    );
+  }
+  const response = await loadActiveWebsiteImagesWithProducts(
+    req,
+    (operation) => performance.database(operation)
+  );
+  cacheSet(cacheKey, response);
+  return res.json(
+    performance.finish(res, response, {
+      categoryCount: new Set(
+        response.flatMap((image) =>
+          (image.categoryIds || []).map((category) => String(category._id || category))
+        )
+      ).size,
+      productCount: response.reduce(
+        (count, image) => count + image.resolvedProducts.length,
+        0
+      ),
+    })
   );
 });
 
@@ -617,6 +811,7 @@ const updateWebsiteImage = asyncHandler(async (req, res) => {
     "name code image category retailPrice wholesalePrice purchasePrice discountPercentage inventoryCount specifications"
   );
 
+  clearPublicSeoCache();
   res.json(withPricingForWebsiteImage(websiteImage));
 });
 
@@ -629,6 +824,7 @@ const deleteWebsiteImage = asyncHandler(async (req, res) => {
     throw new Error("صورة الموقع غير موجودة");
   }
 
+  clearPublicSeoCache();
   res.json({ message: "Website image deleted successfully" });
 });
 
@@ -643,4 +839,9 @@ module.exports = {
   getWebsiteImageProducts,
   updateWebsiteImage,
   deleteWebsiteImage,
+  _private: {
+    buildActivePromotionProductQuery,
+    loadActiveWebsiteImagesWithProducts,
+    productMatchesPromotion,
+  },
 };

@@ -1,6 +1,7 @@
 const mongoose = require("mongoose");
 const isBase64Image = require("../utils/isBase64Image");
 const { calculatePriceAfterDiscount } = require("../utils/productPricing");
+const attachPublicCacheInvalidation = require("../utils/publicCacheInvalidation");
 
 const productSchema = new mongoose.Schema(
   {
@@ -173,5 +174,6 @@ productSchema.set("toJSON", {
     return returnedObject;
   },
 });
+attachPublicCacheInvalidation(productSchema);
 
 module.exports = mongoose.model("Product", productSchema);

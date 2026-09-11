@@ -31,6 +31,8 @@ const errorHandler = (err, req, res, next) => {
       ? err.responseData
       : {};
 
+  if (typeof res.set === "function") res.set("Cache-Control", "no-store");
+  else if (typeof res.setHeader === "function") res.setHeader("Cache-Control", "no-store");
   res.status(statusCode).json({ message, ...responseData });
 };
 

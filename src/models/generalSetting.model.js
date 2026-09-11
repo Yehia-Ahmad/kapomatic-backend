@@ -1,5 +1,6 @@
 const mongoose = require("mongoose");
 const isBase64Image = require("../utils/isBase64Image");
+const attachPublicCacheInvalidation = require("../utils/publicCacheInvalidation");
 
 const isHttpUrl = (value) => {
   try {
@@ -119,5 +120,6 @@ const generalSettingSchema = new mongoose.Schema(
   },
   { timestamps: true }
 );
+attachPublicCacheInvalidation(generalSettingSchema);
 
 module.exports = mongoose.model("GeneralSetting", generalSettingSchema);

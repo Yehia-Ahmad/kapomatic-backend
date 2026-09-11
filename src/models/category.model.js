@@ -1,5 +1,6 @@
 const mongoose = require("mongoose");
 const isBase64Image = require("../utils/isBase64Image");
+const attachPublicCacheInvalidation = require("../utils/publicCacheInvalidation");
 
 const categorySchema = new mongoose.Schema(
   {
@@ -93,5 +94,6 @@ categorySchema.index(
   { unique: true, sparse: true, partialFilterExpression: { "translations.en.slug": { $type: "string" } } }
 );
 categorySchema.index({ "slugAliases.language": 1, "slugAliases.slug": 1 });
+attachPublicCacheInvalidation(categorySchema);
 
 module.exports = mongoose.model("Category", categorySchema);

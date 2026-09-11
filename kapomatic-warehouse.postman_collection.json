@@ -3579,6 +3579,201 @@
           "response": []
         }
       ]
+    },
+    {
+      "name": "Optimized Public Home and Header",
+      "item": [
+        {
+          "name": "Get Arabic Desktop Home",
+          "request": {
+            "method": "GET",
+            "description": "Returns the configured Home sections in exact order with at most 10 projected products per category and URL-only images.",
+            "header": [],
+            "url": "{{baseUrl}}/api/public/home-page?device=desktop&locale=ar"
+          },
+          "response": [
+            {
+              "name": "200 - Arabic Desktop Home",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": "{{baseUrl}}/api/public/home-page?device=desktop&locale=ar"
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Cache-Control",
+                  "value": "public, max-age=60, stale-while-revalidate=300"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n  \"success\": true,\n  \"data\": {\n    \"sections\": [\n      {\n        \"id\": \"legacy-products-66b0b7b5a8c197aa0adf1234\",\n        \"type\": \"products\",\n        \"title\": \"زيوت ناقل الحركة\",\n        \"settings\": {\n          \"products\": [\n            {\n              \"id\": \"67b0b7b5a8c197aa0adf1234\",\n              \"categoryId\": \"66b0b7b5a8c197aa0adf1234\",\n              \"name\": \"زيت فتيس\",\n              \"slug\": \"زيت-فتيس\",\n              \"imageUrl\": \"https://api.kapomatic.com/api/public/images/products/67b0b7b5a8c197aa0adf1234\",\n              \"retailPrice\": 1000,\n              \"discountPercentage\": 10,\n              \"priceAfterDiscount\": 900,\n              \"inventoryCount\": 4\n            }\n          ]\n        }\n      }\n    ]\n  }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Get English Desktop Home",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/public/home-page?device=desktop&locale=en"
+          },
+          "response": []
+        },
+        {
+          "name": "Get Arabic Mobile Home",
+          "request": {
+            "method": "GET",
+            "description": "Mobile mode limits each configured category to at most 6 products at query level.",
+            "header": [],
+            "url": "{{baseUrl}}/api/public/home-page?device=mobile&locale=ar"
+          },
+          "response": []
+        },
+        {
+          "name": "Get English Mobile Home",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/public/home-page?device=mobile&locale=en"
+          },
+          "response": []
+        },
+        {
+          "name": "Get Arabic Header",
+          "request": {
+            "method": "GET",
+            "description": "Returns projected active category navigation and a URL-based logo using the Angular HeaderStore envelope.",
+            "header": [],
+            "url": "{{baseUrl}}/api/header?locale=ar"
+          },
+          "response": [
+            {
+              "name": "200 - Arabic Header",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": "{{baseUrl}}/api/header?locale=ar"
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [],
+              "cookie": [],
+              "body": "{\n  \"success\": true,\n  \"data\": {\n    \"settings\": {\n      \"isEnabled\": true,\n      \"isSticky\": true,\n      \"showSearch\": true,\n      \"showCart\": true,\n      \"showLanguageSwitcher\": true,\n      \"showMobileMenu\": true,\n      \"logoUrl\": \"https://api.kapomatic.com/api/header/logo\"\n    },\n    \"navigation\": [\n      {\n        \"id\": \"category-66b0b7b5a8c197aa0adf1234\",\n        \"label\": \"زيوت ناقل الحركة\",\n        \"slug\": \"زيوت-ناقل-الحركة\",\n        \"url\": \"/ar/categories/زيوت-ناقل-الحركة\",\n        \"external\": false,\n        \"openInNewTab\": false,\n        \"children\": []\n      }\n    ],\n    \"actions\": []\n  }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Get English Header",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/header?locale=en"
+          },
+          "response": []
+        },
+        {
+          "name": "Invalid Home Locale",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/public/home-page?device=desktop&locale=fr"
+          },
+          "response": [
+            {
+              "name": "400 - Invalid Locale",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": "{{baseUrl}}/api/public/home-page?device=desktop&locale=fr"
+              },
+              "status": "Bad Request",
+              "code": 400,
+              "_postman_previewlanguage": "json",
+              "header": [],
+              "cookie": [],
+              "body": "{\n  \"message\": \"قيمة locale غير صالحة\"\n}"
+            }
+          ]
+        },
+        {
+          "name": "Invalid Home Device",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/public/home-page?device=tablet&locale=ar"
+          },
+          "response": [
+            {
+              "name": "400 - Invalid Device",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": "{{baseUrl}}/api/public/home-page?device=tablet&locale=ar"
+              },
+              "status": "Bad Request",
+              "code": 400,
+              "_postman_previewlanguage": "json",
+              "header": [],
+              "cookie": [],
+              "body": "{\n  \"message\": \"قيمة device غير صالحة\"\n}"
+            }
+          ]
+        },
+        {
+          "name": "Empty Home Response Example",
+          "request": {
+            "method": "GET",
+            "description": "A valid empty response is returned when there are no active configured Home sections.",
+            "header": [],
+            "url": "{{baseUrl}}/api/public/home-page?device=desktop&locale=ar"
+          },
+          "response": [
+            {
+              "name": "200 - Empty Home",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": "{{baseUrl}}/api/public/home-page?device=desktop&locale=ar"
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [],
+              "cookie": [],
+              "body": "{\n  \"success\": true,\n  \"data\": {\n    \"sections\": []\n  }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Optimized Active Categories",
+          "request": {
+            "method": "GET",
+            "description": "Optional storefront projection. Products are sliced before lookup, filters are not calculated, ordering is preserved, and list images are public URLs.",
+            "header": [],
+            "url": "{{baseUrl}}/api/ecommerce-settings/categories/active?projection=storefront&productLimit=10&locale=ar"
+          },
+          "response": [
+            {
+              "name": "200 - Bounded Active Categories",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": "{{baseUrl}}/api/ecommerce-settings/categories/active?projection=storefront&productLimit=10&locale=ar"
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [],
+              "cookie": [],
+              "body": "[\n  {\n    \"category\": {\n      \"_id\": \"66b0b7b5a8c197aa0adf1234\",\n      \"name\": \"زيوت ناقل الحركة\",\n      \"image\": \"https://api.kapomatic.com/api/public/images/categories/66b0b7b5a8c197aa0adf1234\"\n    },\n    \"products\": [\n      {\n        \"_id\": \"67b0b7b5a8c197aa0adf1234\",\n        \"name\": \"زيت فتيس\",\n        \"image\": \"https://api.kapomatic.com/api/public/images/products/67b0b7b5a8c197aa0adf1234\",\n        \"retailPrice\": 1000,\n        \"priceAfterDiscount\": 900\n      }\n    ],\n    \"setting\": {\n      \"category\": \"66b0b7b5a8c197aa0adf1234\",\n      \"showOnWebsite\": true,\n      \"selectedProducts\": [\"67b0b7b5a8c197aa0adf1234\"]\n    }\n  }\n]"
+            }
+          ]
+        }
+      ]
     }
   ],
   "variable": [

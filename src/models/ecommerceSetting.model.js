@@ -1,4 +1,5 @@
 const mongoose = require("mongoose");
+const attachPublicCacheInvalidation = require("../utils/publicCacheInvalidation");
 
 const filterSchema = new mongoose.Schema(
   {
@@ -44,5 +45,6 @@ const ecommerceSettingSchema = new mongoose.Schema(
   },
   { timestamps: true }
 );
+attachPublicCacheInvalidation(ecommerceSettingSchema);
 
 module.exports = mongoose.model("EcommerceSetting", ecommerceSettingSchema);

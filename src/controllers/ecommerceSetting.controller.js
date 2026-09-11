@@ -7,7 +7,18 @@ const ShippingSetting = require("../models/shippingSetting.model");
 const asyncHandler = require("../utils/asyncHandler");
 const { buildPaginationMetadata, getPaginationParams } = require("../utils/pagination");
 const { withProductPriceAfterDiscount } = require("../utils/productPricing");
-const { clearPublicSeoCache } = require("../utils/seo");
+const {
+  loadBoundedActiveCategories,
+} = require("../services/publicCatalog.service");
+const { createPublicPerformance } = require("../utils/publicPerformance");
+const {
+  cacheGet,
+  cacheSet,
+  clearPublicSeoCache,
+  getEntityImageAssetUrl,
+  getEntityImageUrl,
+  getPublicApiOrigin,
+} = require("../utils/seo");
 
 const ECOMMERCE_PRODUCT_FIELDS =
   "name code image retailPrice wholesalePrice discountPercentage inventoryCount category specifications rating averageRating reviewCount reviewsCount";
@@ -499,14 +510,21 @@ const normalizeFilters = (filters, res) => {
   });
 };
 
-const buildEcommerceSettingCategories = async (activeOnly = false) => {
+const buildEcommerceSettingCategories = async (
+  activeOnly = false,
+  database = (operation) => operation()
+) => {
   const [categories, products, settings] = await Promise.all([
-    Category.find().sort({ createdAt: 1 }).lean(),
-    Product.find()
-      .select(ECOMMERCE_PRODUCT_FIELDS)
-      .sort({ createdAt: -1 })
-      .lean(),
-    EcommerceSetting.find(activeOnly ? { showOnWebsite: true } : {}).lean(),
+    database(() => Category.find().sort({ createdAt: 1 }).lean()),
+    database(() =>
+      Product.find()
+        .select(ECOMMERCE_PRODUCT_FIELDS)
+        .sort({ createdAt: -1 })
+        .lean()
+    ),
+    database(() =>
+      EcommerceSetting.find(activeOnly ? { showOnWebsite: true } : {}).lean()
+    ),
   ]);
 
   const productsByCategory = products.reduce((groupedProducts, product) => {
@@ -555,7 +573,93 @@ const getEcommerceSettingCategories = asyncHandler(async (req, res) => {
 });
 
 const getActiveEcommerceSettingCategories = asyncHandler(async (req, res) => {
-  res.json(await buildEcommerceSettingCategories(true));
+  const performance = createPublicPerformance(
+    "GET /api/ecommerce-settings/categories/active"
+  );
+  const bounded =
+    req.query.projection === "storefront" || req.query.productLimit !== undefined;
+  if (!bounded) {
+    res.set("Cache-Control", "private, no-store");
+    const rawResponse = await buildEcommerceSettingCategories(
+      true,
+      (operation) => performance.database(operation)
+    );
+    const response = rawResponse.map((row) => {
+      const categoryImageUrl = getEntityImageUrl(req, "category", row.category);
+      return {
+        ...row,
+        category: {
+          ...row.category,
+          image: categoryImageUrl || null,
+          imageUrl: categoryImageUrl || null,
+        },
+        products: row.products.map((product) => {
+          const imageUrl = getEntityImageUrl(req, "product", product);
+          return { ...product, image: imageUrl || null, imageUrl: imageUrl || null };
+        }),
+      };
+    });
+    return res.json(
+      performance.finish(res, response, {
+        categoryCount: response.length,
+        productCount: response.reduce(
+          (count, category) => count + category.products.length,
+          0
+        ),
+      })
+    );
+  }
+
+  const rawLimit = req.query.productLimit ?? "10";
+  if (typeof rawLimit !== "string" || !/^\d+$/.test(rawLimit.trim())) {
+    res.status(400);
+    throw new Error("قيمة productLimit غير صالحة");
+  }
+  const productLimit = Number(rawLimit);
+  if (!Number.isSafeInteger(productLimit) || productLimit < 1 || productLimit > 50) {
+    res.status(400);
+    throw new Error("يجب أن تكون قيمة productLimit بين 1 و50");
+  }
+  const locale = req.query.locale || "ar";
+  if (locale !== "ar" && locale !== "en") {
+    res.status(400);
+    throw new Error("قيمة locale غير صالحة");
+  }
+  const cacheKey = `active-categories:storefront:${locale}:${productLimit}:${getPublicApiOrigin(req)}`;
+  const cached = cacheGet(cacheKey);
+  res.set("Cache-Control", "public, max-age=60, stale-while-revalidate=300");
+  if (cached) {
+    return res.json(
+      performance.finish(
+        res,
+        cached,
+        {
+          categoryCount: cached.length,
+          productCount: cached.reduce(
+            (count, category) => count + category.products.length,
+            0
+          ),
+        },
+        true
+      )
+    );
+  }
+  const response = await loadBoundedActiveCategories({
+    req,
+    locale,
+    limit: productLimit,
+    database: (operation) => performance.database(operation),
+  });
+  cacheSet(cacheKey, response);
+  return res.json(
+    performance.finish(res, response, {
+      categoryCount: response.length,
+      productCount: response.reduce(
+        (count, category) => count + category.products.length,
+        0
+      ),
+    })
+  );
 });
 
 const getEcommerceCategoryFilters = asyncHandler(async (req, res) => {
@@ -745,22 +849,54 @@ const getStorefrontSettings = asyncHandler(async (req, res) => {
   res.json(visibleSettings);
 });
 
-const formatHomePageCategories = (setting) => {
-  const categories = setting?.homePageCategoryIds || [];
+const formatHomePageCategories = async (req, categoryIds = [], database = (operation) => operation()) => {
+  if (categoryIds.length === 0) return { categoryIds: [], categories: [] };
+  const categories = await database(() =>
+    Category.aggregate([
+      { $match: { _id: { $in: categoryIds } } },
+      {
+        $project: {
+          _id: 1,
+          name: 1,
+          hasImage: { $ne: [{ $ifNull: ["$image", ""] }, ""] },
+        },
+      },
+    ])
+  );
+  const byId = new Map(categories.map((category) => [String(category._id), category]));
+  const orderedCategories = categoryIds.flatMap((categoryId) => {
+    const category = byId.get(String(categoryId));
+    if (!category) return [];
+    const imageUrl = category.hasImage
+      ? getEntityImageAssetUrl(req, "category", category._id)
+      : null;
+    return [{ _id: category._id, name: category.name, image: imageUrl, imageUrl }];
+  });
 
-  return {
-    categoryIds: categories.map((category) => category._id || category),
-    categories,
-  };
+  return { categoryIds, categories: orderedCategories };
 };
 
 const getHomePageCategories = asyncHandler(async (req, res) => {
-  const setting = await GeneralSetting.findOne({ key: "default" })
-    .select("homePageCategoryIds")
-    .populate("homePageCategoryIds", "name image specifications")
-    .lean();
-
-  res.json(formatHomePageCategories(setting));
+  const performance = createPublicPerformance(
+    "GET /api/ecommerce-settings/home-page/categories"
+  );
+  const setting = await performance.database(() =>
+    GeneralSetting.findOne({ key: "default" })
+      .select("homePageCategoryIds")
+      .lean()
+  );
+  const response = await formatHomePageCategories(
+    req,
+    setting?.homePageCategoryIds || [],
+    (operation) => performance.database(operation)
+  );
+  res.set("Cache-Control", "private, no-cache");
+  res.json(
+    performance.finish(res, response, {
+      categoryCount: response.categories.length,
+      productCount: 0,
+    })
+  );
 });
 
 const updateHomePageCategories = asyncHandler(async (req, res) => {
@@ -792,9 +928,11 @@ const updateHomePageCategories = asyncHandler(async (req, res) => {
       $setOnInsert: { key: "default" },
     },
     { new: true, runValidators: true, upsert: true, setDefaultsOnInsert: true }
-  ).populate("homePageCategoryIds", "name image specifications");
+  ).select("homePageCategoryIds");
 
-  res.json(formatHomePageCategories(setting));
+  clearPublicSeoCache();
+  res.set("Cache-Control", "no-store");
+  res.json(await formatHomePageCategories(req, setting.homePageCategoryIds || []));
 });
 
 const formatGeneralSettings = (generalSetting, websiteSetting) => {
@@ -911,6 +1049,7 @@ const updateGeneralSettings = asyncHandler(async (req, res) => {
       ? await upsertShippingSetting(websiteUpdate)
       : await ShippingSetting.findOne({ key: "default" });
 
+  clearPublicSeoCache();
   res.json(formatGeneralSettings(generalSetting, websiteSetting));
 });
 

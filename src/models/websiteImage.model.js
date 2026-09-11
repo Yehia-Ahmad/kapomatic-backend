@@ -1,5 +1,6 @@
 const mongoose = require("mongoose");
 const isBase64Image = require("../utils/isBase64Image");
+const attachPublicCacheInvalidation = require("../utils/publicCacheInvalidation");
 
 const websiteImageSpecificationFilterSchema = new mongoose.Schema(
   {
@@ -88,5 +89,6 @@ const websiteImageSchema = new mongoose.Schema(
 );
 
 websiteImageSchema.index({ isActive: 1, createdAt: -1 });
+attachPublicCacheInvalidation(websiteImageSchema);
 
 module.exports = mongoose.model("WebsiteImage", websiteImageSchema);

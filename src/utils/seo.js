@@ -314,6 +314,10 @@ const getWebsiteOrigin = () => normalizePublicOrigin(process.env.WEBSITE_ORIGIN,
 const getPublicApiOrigin = (req) =>
   normalizePublicOrigin(process.env.PUBLIC_API_ORIGIN || getRequestOrigin(req), getWebsiteOrigin());
 const absoluteApiUrl = (req, path) => `${getPublicApiOrigin(req)}${path}`;
+const getEntityImageAssetUrl = (req, entityType, id) => {
+  const imageCollection = entityType === "category" ? "categories" : "products";
+  return absoluteApiUrl(req, `/api/public/images/${imageCollection}/${id}`);
+};
 const getEntityImageUrl = (req, entityType, entity) => {
   const image = typeof entity?.image === "string" ? entity.image.trim() : "";
   if (!image) return undefined;
@@ -325,9 +329,8 @@ const getEntityImageUrl = (req, entityType, entity) => {
     // Category and product images are normally stored as base64, not URLs.
   }
 
-  const imageCollection = entityType === "category" ? "categories" : "products";
   return isBase64Image(image)
-    ? absoluteApiUrl(req, `/api/public/images/${imageCollection}/${entity._id}`)
+    ? getEntityImageAssetUrl(req, entityType, entity._id)
     : undefined;
 };
 
@@ -373,6 +376,8 @@ module.exports = {
   escapeRegex,
   getWebsiteOrigin,
   getPublicApiOrigin,
+  absoluteApiUrl,
+  getEntityImageAssetUrl,
   getEntityImageUrl,
   cacheGet,
   cacheSet,
