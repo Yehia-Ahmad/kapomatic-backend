@@ -56,11 +56,12 @@ const decodeImage = (value) => {
     throw invalidImage();
   }
   const contentType = imageMimeType(buffer);
-  const declaredType = dataUrl?.[1]
-    .toLowerCase()
-    .replace("image/jpg", "image/jpeg");
-  if (!contentType || (declaredType && declaredType !== contentType))
-    throw invalidImage();
+  // Trust the file signature rather than the data URL label. Browser-side
+  // encoders can preserve an original MIME label after converting the bytes
+  // (for example, `data:image/png` containing a JPEG). The signature still
+  // guarantees that only a supported image is served, and it lets existing
+  // mislabeled records remain usable with the correct response Content-Type.
+  if (!contentType) throw invalidImage();
   return { buffer, contentType };
 };
 

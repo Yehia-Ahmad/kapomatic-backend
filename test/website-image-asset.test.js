@@ -51,6 +51,12 @@ test("image route sends bytes, validates data, and stays available after errors"
   for (const [name, stored, mime, raw] of [
     ["JPEG data URL", `data:image/jpeg;base64,${JPEG}`, "image/jpeg", JPEG],
     ["PNG data URL", `data:image/png;base64,${PNG}`, "image/png", PNG],
+    [
+      "mislabeled JPEG data URL",
+      `data:image/png;base64,${JPEG}`,
+      "image/jpeg",
+      JPEG,
+    ],
     ["raw JPEG", JPEG, "image/jpeg", JPEG],
     ["raw PNG", PNG, "image/png", PNG],
     ["whitespace", `data:image/png;base64,\n${PNG}\n`, "image/png", PNG],
@@ -80,7 +86,6 @@ test("image route sends bytes, validates data, and stays available after errors"
     [{ imageBase64: "invalid!!!" }, 422],
     [{ imageBase64: 123 }, 422],
     [{ imageBase64: "aGVsbG8=" }, 422],
-    [{ imageBase64: `data:image/jpeg;base64,${PNG}` }, 422],
   ]) {
     record = value;
     const response = await fetch(url);
@@ -178,6 +183,8 @@ test("both public contracts use the configured canonical origin regardless of SS
     "http://127.0.0.1:5000/api/",
     "http://localhost:4000",
     "http://[::1]:5000/api",
+    "https://kapomatic.com",
+    "https://www.kapomatic.com/api",
   ]) {
     process.env.PUBLIC_API_ORIGIN = origin;
     assert.equal(

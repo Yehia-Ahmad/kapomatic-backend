@@ -315,7 +315,12 @@ const getPublicApiOrigin = () => {
   const fallback = "https://api.kapomatic.com";
   try {
     const url = new URL(process.env.PUBLIC_API_ORIGIN || fallback);
-    if (["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)) return fallback;
+    if (
+      ["localhost", "127.0.0.1", "[::1]", "kapomatic.com", "www.kapomatic.com"].includes(
+        url.hostname.toLowerCase(),
+      )
+    )
+      return fallback;
     return ["http:", "https:"].includes(url.protocol) ? url.origin : fallback;
   } catch (_error) {
     return fallback;
