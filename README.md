@@ -104,6 +104,24 @@ npm run dev
 npm start
 ```
 
+## Offline LAN Mode (desktop edition only)
+
+The offline desktop edition of the admin app bundles this backend and starts it itself on the shop's main PC. It sets these variables in the process environment. They never go in `.env`, and the online deployment leaves them unset, which keeps its behavior unchanged.
+
+| Variable | Meaning |
+|---|---|
+| `KAPOMATIC_LAN_MODE` | `1` turns LAN mode on. Any other value or unset means off. |
+| `KAPOMATIC_LAN_SECRET` | Shared LAN secret, at least 8 characters. Startup fails in LAN mode without it. |
+| `KAPOMATIC_LISTEN_HOST` | Optional bind address. Unset means all interfaces, as before. |
+| `KAPOMATIC_APP_VERSION` | Desktop app version, reported by `/api/lan/info`. |
+| `KAPOMATIC_INSTANCE_ID` | Stable ID of the main PC, reported by `/api/lan/info`. |
+
+In LAN mode:
+- Every `/api/*` request must send the secret in the `X-Kapomatic-Lan-Key` header. Otherwise the response is `401 { "message": "كلمة سر الشبكة غير صحيحة", "code": "LAN_KEY_INVALID" }`. CORS preflight `OPTIONS` requests are let through.
+- `GET /api/lan/info` returns `{ app, lanMode, appVersion, instanceId, backendVersion, serverTime }`, which clients use to check the connection, the secret and the version.
+- `/api/notifications` is not mounted, because the offline edition ships without Firebase.
+- When run as an Electron utility process, the backend posts `{ type: "ready", port }` once listening and `{ type: "error", code, message }` if listening fails. On `{ type: "shutdown" }` it stops accepting connections, gives in-flight requests up to 10 seconds, disconnects from MongoDB and exits.
+
 ## API Endpoints
 
 ### Public SEO And Sitemaps
@@ -482,6 +500,42 @@ Sample checkout payload:
 ```
 
 `quantity` is optional for cart products and defaults to `1`.
+
+After the order is saved and the `201` response is sent, the backend sends a "new website order" push notification to every registered admin device (see Push Notifications). Sending is fire-and-forget: it never delays or fails the checkout.
+
+### Push Notifications
+- `POST /api/notifications/devices`
+- `DELETE /api/notifications/devices/:token`
+
+Both endpoints require the `X-Notifications-Key` header to equal `NOTIFICATIONS_API_KEY`. A missing or wrong key returns `401`. If `NOTIFICATIONS_API_KEY` is not configured on the server, both endpoints return `503`.
+
+`POST` registers or refreshes an admin device's FCM token (upsert by `token`). `platform` must be `android` or `ios`. Every call updates `lastSeenAt`.
+
+```json
+{ "token": "<fcm registration token>", "platform": "android" }
+```
+
+Response `200`:
+```json
+{ "token": "<fcm registration token>", "platform": "android", "createdAt": "2026-10-30T10:00:00.000Z", "lastSeenAt": "2026-10-30T10:00:00.000Z" }
+```
+
+`DELETE` removes the token and returns `204` (also when the token is not registered). URL-encode the token in the path.
+
+New website orders are sent with `sendEachForMulticast` on the Android channel `website_orders`. The message contains no customer data:
+
+```json
+{
+  "notification": { "title": "طلب جديد من الموقع", "body": "الإجمالي: 1,250 ج.م • عدد المنتجات: 3" },
+  "data": { "type": "website_order", "orderId": "<order id>", "totalPrice": "1250", "itemCount": "3", "route": "/website-orders" }
+}
+```
+
+Tokens that FCM rejects as `registration-token-not-registered` or `invalid-registration-token` are deleted. If `FIREBASE_SERVICE_ACCOUNT` is unset or unreadable, sending is skipped and a warning is logged once.
+
+Environment variables:
+- `FIREBASE_SERVICE_ACCOUNT`: path to the Firebase service-account JSON (never commit it). Windows paths work. In `.env`, write them unquoted, in single quotes, or with forward slashes, because dotenv turns `\n` inside double quotes into a newline.
+- `NOTIFICATIONS_API_KEY`: shared secret used by the mobile admin app.
 
 ### Website Image Targeting
 

@@ -7,6 +7,7 @@ const ReturnLog = require("../models/returnLog.model");
 const WebsiteOrder = require("../models/websiteOrder.model");
 const asyncHandler = require("../utils/asyncHandler");
 const { createReturnLog } = require("../services/returns.service");
+const { notifyNewWebsiteOrder } = require("../services/pushNotification.service");
 const { buildInvoiceTotals, roundMoney } = require("../utils/invoicePricing");
 const { buildPaginatedResponse, getPaginationParams } = require("../utils/pagination");
 const { normalizeCheckoutPayment } = require("../utils/orderPayment");
@@ -926,6 +927,9 @@ const checkoutCart = asyncHandler(async (req, res) => {
       totalPrice: item.totalPrice,
     })),
   });
+
+  // Fire-and-forget: the push service never throws, and runs after the response is sent.
+  setImmediate(() => notifyNewWebsiteOrder(order));
 });
 
 const getSellings = asyncHandler(async (req, res) => {
